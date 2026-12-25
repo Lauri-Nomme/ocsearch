@@ -54,7 +54,7 @@ def require_extensions(cur) -> None:
         )
 
 
-def init_schema(conn, dim: int = 768) -> None:
+def init_schema(conn, dim: int = 768, *, create_vector_index: bool = True) -> None:
     dim = int(dim)
     if not (1 <= dim <= 16000):
         raise DatabaseError(f"unreasonable embedding dimension: {dim}")
@@ -135,10 +135,11 @@ def init_schema(conn, dim: int = 768) -> None:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS chunks_unembedded_idx ON chunks(id) WHERE embedding IS NULL;"
         )
-        cur.execute(
-            "CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw_idx ON chunks "
-            "USING hnsw (embedding vector_cosine_ops);"
-        )
+        if create_vector_index:
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw_idx ON chunks "
+                "USING hnsw (embedding vector_cosine_ops);"
+            )
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS meta (
@@ -155,6 +156,22 @@ def init_schema(conn, dim: int = 768) -> None:
             "INSERT INTO meta(key, value) VALUES ('app_version', %s) "
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value;",
             (__version__,),
+        )
+    conn.commit()
+
+
+def drop_vector_index(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute("DROP INDEX IF EXISTS chunks_embedding_hnsw_idx")
+    conn.commit()
+
+
+def create_vector_index(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SET LOCAL maintenance_work_mem = '1GB'")
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw_idx ON chunks "
+            "USING hnsw (embedding vector_cosine_ops)"
         )
     conn.commit()
 

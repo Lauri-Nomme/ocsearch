@@ -75,6 +75,7 @@ class EmbeddingConfig:
     model: str = "nomic-embed-text"
     dim: int = 768
     batch_size: int = 32
+    concurrency: int = 1
     timeout: float = 120.0
     roles: list[str] = field(default_factory=lambda: ["user", "assistant"])
 
@@ -159,6 +160,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         model=str(emb_raw.get("model", "nomic-embed-text")),
         dim=int(emb_raw.get("dim", 768)),
         batch_size=int(emb_raw.get("batch_size", 32)),
+        concurrency=int(emb_raw.get("concurrency", 1)),
         timeout=float(emb_raw.get("timeout", 120.0)),
         roles=roles,
     )

@@ -8,6 +8,8 @@ base_url = "http://127.0.0.1:11434"
 model = "nomic-embed-text"
 dim = 768
 batch_size = 32
+# Parallel embedding requests (Ollama remote host is set to OLLAMA_NUM_PARALLEL=8; keep this at 4 to leave slots for HA)
+concurrency = 4
 timeout = 120
 # Only these chunk roles are embedded by default; tool output is still lexically searchable.
 roles = ["user", "assistant"]

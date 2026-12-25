@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Sequence
 
 import requests
@@ -17,12 +18,13 @@ class EmbeddingError(RuntimeError):
 
 
 class OllamaEmbedder:
+    """Thread-safe Ollama embedding client (each call uses its own HTTP request)."""
+
     def __init__(self, config: Config):
         self.base_url = config.embedding.base_url.rstrip("/")
         self.model = config.embedding.model
         self.dim = int(config.embedding.dim)
         self.timeout = float(config.embedding.timeout)
-        self._session = requests.Session()
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
@@ -31,7 +33,7 @@ class OllamaEmbedder:
         last_exc: Exception | None = None
         for attempt in range(1, 4):
             try:
-                res = self._session.post(
+                res = requests.post(
                     url,
                     json={"model": self.model, "input": list(texts)},
                     timeout=self.timeout,
@@ -68,12 +70,17 @@ def embed_pending(
     roles: Sequence[str] | None = None,
     limit: int | None = None,
     batch_size: int | None = None,
+    concurrency: int | None = None,
     workspace: str | None = None,
+    workspaces: Sequence[str] | None = None,
+    exclude_workspaces: Sequence[str] | None = None,
     progress: Callable[[int, int | None], None] | None = None,
 ) -> int:
     embed_roles = list(roles) if roles is not None else list(config.embedding.roles)
     batch_size = int(batch_size or config.embedding.batch_size)
-    batch_size = max(1, min(batch_size, 256))
+    batch_size = max(1, min(batch_size, 512))
+    workers = int(concurrency if concurrency is not None else config.embedding.concurrency)
+    workers = max(1, min(workers, 64))
     embedder = OllamaEmbedder(config)
 
     base_where = ["embedding IS NULL"]
@@ -84,6 +91,15 @@ def embed_pending(
     if workspace:
         base_where.append("workspace = %s")
         base_params.append(workspace)
+    if workspaces is not None:
+        if not workspaces:
+            base_where.append("false")
+        else:
+            base_where.append("workspace = ANY(%s)")
+            base_params.append(list(workspaces))
+    if exclude_workspaces:
+        base_where.append("NOT (workspace = ANY(%s))")
+        base_params.append(list(exclude_workspaces))
     where_sql = " AND ".join(base_where)
 
     with conn.cursor() as cur:
@@ -92,15 +108,25 @@ def embed_pending(
         if limit is not None:
             total = min(total, int(limit))
         log.info(
-            "embedding %s chunk(s) with %s (%s)...",
+            "embedding %s chunk(s) with %s (%s), batch=%s concurrency=%s...",
             total,
             config.embedding.model,
             ", ".join(embed_roles) if embed_roles else "all roles",
+            batch_size,
+            workers,
         )
 
+    def embed_group(group):
+        texts = []
+        for _chunk_id, title, content in group:
+            text = f"{title}\n{content}" if title else content
+            texts.append(text[:6000])
+        return group, embedder.embed(texts)
+
     done = 0
+    round_size = batch_size * workers
     while done < total:
-        take = min(batch_size, total - done)
+        take = min(round_size, total - done)
         with conn.cursor() as cur:
             cur.execute(
                 f"""
@@ -115,17 +141,21 @@ def embed_pending(
             rows = cur.fetchall()
         if not rows:
             break
-        texts = []
-        for _chunk_id, title, content in rows:
-            text = content
-            if title:
-                text = f"{title}\n{content}"
-            texts.append(text[:6000])
-        vectors = embedder.embed(texts)
+        groups = [rows[i : i + batch_size] for i in range(0, len(rows), batch_size)]
+        if workers > 1 and len(groups) > 1:
+            with ThreadPoolExecutor(max_workers=min(workers, len(groups))) as pool:
+                results = list(pool.map(embed_group, groups))
+        else:
+            results = [embed_group(g) for g in groups]
+
+        updates = []
+        for group, vectors in results:
+            for (chunk_id, _title, _content), vec in zip(group, vectors):
+                updates.append((vector_literal(vec), chunk_id))
         with conn.cursor() as cur:
             cur.executemany(
                 "UPDATE chunks SET embedding = %s::vector, embedded_at = now() WHERE id = %s",
-                [(vector_literal(vec), chunk_id) for (chunk_id, _t, _c), vec in zip(rows, vectors)],
+                updates,
             )
         conn.commit()
         done += len(rows)

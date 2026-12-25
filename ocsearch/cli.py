@@ -164,22 +164,55 @@ def _cmd_embed(argv: list[str]) -> int:
     p.add_argument("--batch-size", type=int, default=None, help="embedding batch size")
     p.add_argument("--roles", action="append", help="comma-separated roles to embed (default: config embedding.roles)")
     p.add_argument("--all-roles", action="store_true", help="embed all roles including tool chunks")
-    p.add_argument("--workspace", help="only embed chunks in this workspace")
+    p.add_argument("--workspace", action="append", help="only embed chunks in workspace(s)")
+    p.add_argument("--exclude-workspace", action="append", help="exclude workspace(s)")
+    p.add_argument("--concurrency", type=int, default=None, help="parallel embedding requests (default: config)")
+    p.add_argument(
+        "--rebuild-index",
+        action="store_true",
+        help="drop HNSW vector index during bulk backfill and rebuild after",
+    )
     args = p.parse_args(argv)
     config = load_config(args.config)
     roles = [] if args.all_roles else (_split_multi(args.roles) or None)
+    workspaces = _split_multi(args.workspace) or None
+    excludes = _split_multi(args.exclude_workspace) or None
     conn = dbmod.connect(config)
+    dropped_index = False
     try:
-        dbmod.init_schema(conn, config.embedding.dim)
-        done = embed_pending(
-            conn,
-            config,
-            roles=roles,
-            limit=args.limit,
-            batch_size=args.batch_size,
-            workspace=args.workspace,
-            progress=lambda d, t: print(f"embedded {d}/{t}", flush=True),
-        )
+        if args.rebuild_index:
+            dbmod.init_schema(conn, config.embedding.dim, create_vector_index=False)
+            dbmod.drop_vector_index(conn)
+            dropped_index = True
+            print("dropped HNSW index for bulk embedding", flush=True)
+        else:
+            dbmod.init_schema(conn, config.embedding.dim)
+        try:
+            done = embed_pending(
+                conn,
+                config,
+                roles=roles,
+                limit=args.limit,
+                batch_size=args.batch_size,
+                concurrency=args.concurrency,
+                workspaces=workspaces,
+                exclude_workspaces=excludes,
+                progress=lambda d, t: print(f"embedded {d}/{t}", flush=True)
+                if d == t
+                or d
+                % (
+                    max(1, int(args.concurrency or config.embedding.concurrency))
+                    * 10
+                    * max(1, args.batch_size or config.embedding.batch_size)
+                )
+                == 0
+                else None,
+            )
+        finally:
+            if dropped_index:
+                print("rebuilding HNSW index...", flush=True)
+                dbmod.create_vector_index(conn)
+                print("HNSW index rebuilt", flush=True)
     finally:
         conn.close()
     print(f"embedded {done} chunk(s)")
