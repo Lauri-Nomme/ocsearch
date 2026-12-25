@@ -18,7 +18,7 @@ the OpenVPN → server → Tor phone setup, that failed in practice:
   (`%tor%` matching "detector", etc.).
 - Useful facts are buried in nested JSON blobs: user/assistant text, tool calls,
   tool output, reasoning. Older rows also use legacy `message`/`part` tables.
-- The answer was partly in live system state (`/etc/openvpn`, `config/client1`, `torrc`,
+- The answer was partly in live system state (`/etc/openvpn`, client config dir, `torrc`,
   iptables, phone `tun0`), which was faster to inspect than recovering the old
   session.
 - There is no semantic search, no ranking, no snippets, no project/workspace
@@ -54,7 +54,7 @@ Installed tooling relevant to the design:
    natural-language queries, with ranking and compact snippets.
 2. **Workspaces** to scope sessions by project/context without hard-coded
    excludes (`/srv/research` should be out of scope in dev work, in scope when
-   working on research/security research).
+   working on research/security analysis).
 3. **Answer recovery**, not just file search: given a hit, jump to a compact
    context window around the message/tool call that contains the evidence.
 4. **Durable runbooks**: capture important setup/operations facts as Markdown
@@ -158,7 +158,7 @@ expansion, GPU acceleration and MCP. Keep a small metadata store (SQLite/JSON)
 for filters, workspace classification, fork dedupe and session/message mapping.
 
 - **Exact/identifier queries**: SQLite FTS5 or qmd's lexical/BM25 side must
-  reliably match `10.0.0.1`, `config/client1`, `vpn-host`, `TOKEN_TINDER`, `ntfy.example.com`,
+  reliably match `10.0.0.1`, `config/client1`, `vpn-host`, `API_TOKEN`, `alerts.example.com`,
   onion addresses, package names, file paths, error strings.
 - **Semantic queries**: "phone vpn tor onion setup", "where did I configure the
   tunnel?" — vector + rerank.
@@ -172,7 +172,7 @@ Proposed UX:
 
 ```bash
 ocsearch "phone vpn tor onion"
-ocsearch "ccd t1" --since 2026-11-01
+ocsearch "config client1" --since 2026-11-01
 ocsearch ip:10.0.0.1 --workspace research
 ocsearch show <session-id> --around <message-id-or-seq> -C 5
 ocsearch list --recent 20

@@ -260,7 +260,7 @@ def search_chunks(
                 conn.rollback()
                 log.exception("OR lexical fallback failed")
 
-    # Semantic retrieval (Ollama on remote). Fail open to lexical search.
+    # Semantic retrieval (Ollama endpoint). Fail open to lexical search.
     if semantic:
         try:
             embedder = OllamaEmbedder(config)

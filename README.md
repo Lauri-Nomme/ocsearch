@@ -2,8 +2,7 @@
 
 Local hybrid search over OpenCode session transcripts, backed by PostgreSQL
 (`pgvector` + full-text search) with session classification into workspaces.
-Models/embeddings run on the remote Ollama service, not locally on
-local host.
+Models/embeddings run on a remote Ollama service, not locally.
 
 ## Requirements
 
@@ -15,7 +14,7 @@ local host.
   sudo -u postgres psql -d ocsearch -c 'create extension pg_trgm;'
   sudo -u postgres psql -d ocsearch -c 'create extension unaccent;'
   ```
-- Ollama on remote (`ollama` ClusterIP `http://127.0.0.1:11434`)
+- Ollama endpoint (configured via `embedding.base_url`, default `http://127.0.0.1:11434`)
   with an embedding model pulled, currently `nomic-embed-text` (768-d):
   ```bash
   curl -s http://127.0.0.1:11434/api/pull \
@@ -87,7 +86,7 @@ unaffected.
 
 ```bash
 ocsearch "phone vpn tor onion"
-ocsearch "ccd t1" --since 2026-11-01
+ocsearch "config client1" --since 2026-11-01
 ocsearch ip:10.0.0.1 --workspace research
 ocsearch "notification message size limit" --all-workspaces --limit 5
 ocsearch "authentication token" --role user --json
@@ -110,7 +109,7 @@ ocsearch init-db
 
 ## Notes
 
-- PostgreSQL is local on local host; schema is created with `ocsearch init-db`
+- PostgreSQL runs locally; schema is created with `ocsearch init-db`
   (or automatically on ingest).
 - Secrets are redacted before indexing; the raw OpenCode DB stays untouched and
   is read-only.

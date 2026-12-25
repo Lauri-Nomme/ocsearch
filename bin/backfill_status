@@ -2,15 +2,48 @@
 """Summarize ocsearch embedding backfill progress, speed and ETA."""
 from __future__ import annotations
 
+import argparse
+import os
 import subprocess
-import sys
 
 import psycopg2
 
 
 def main() -> int:
-    target = "workspace <> 'research' AND role IN ('user','assistant')"
-    conn = psycopg2.connect("dbname=ocsearch")
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--dsn",
+        default=os.environ.get("OCSEARCH_DSN", "dbname=ocsearch"),
+        help="PostgreSQL DSN (default: $OCSEARCH_DSN or dbname=ocsearch)",
+    )
+    p.add_argument(
+        "--exclude-workspace",
+        action="append",
+        default=[],
+        help="exclude workspace(s) from the backfill progress denominator",
+    )
+    p.add_argument(
+        "--roles",
+        action="append",
+        default=[],
+        help="roles to count (default: user,assistant)",
+    )
+    p.add_argument(
+        "--service",
+        default="ocsearch-embed-backfill",
+        help="systemd --user service to inspect",
+    )
+    args = p.parse_args()
+
+    roles = args.roles or ["user", "assistant"]
+    clauses = ["role = ANY(%s)"]
+    params: list[object] = [roles]
+    if args.exclude_workspace:
+        clauses.append("NOT (workspace = ANY(%s))")
+        params.append(args.exclude_workspace)
+    target = " AND ".join(clauses)
+
+    conn = psycopg2.connect(args.dsn)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -23,7 +56,8 @@ def main() -> int:
                     (SELECT count(*) FROM pg_indexes WHERE indexname = 'chunks_embedding_hnsw_idx') AS idx
                 FROM chunks
                 WHERE {target}
-                """
+                """,
+                params,
             )
             total, embedded, last5, last30, has_idx = cur.fetchone()
     finally:
@@ -33,7 +67,7 @@ def main() -> int:
     pct = (100.0 * embedded / total) if total else 0.0
     try:
         svc = subprocess.run(
-            ["systemctl", "--user", "is-active", "ocsearch-embed-backfill"],
+            ["systemctl", "--user", "is-active", args.service],
             capture_output=True,
             text=True,
             timeout=5,
