@@ -100,6 +100,8 @@ class Unit:
     content_hash: str = ""
 
     def __post_init__(self) -> None:
+        # PostgreSQL text columns cannot store NUL bytes.
+        self.content = self.content.replace("\x00", "")
         if not self.content_hash:
             self.content_hash = hashlib.sha256(self.content.encode("utf-8")).hexdigest()
 
