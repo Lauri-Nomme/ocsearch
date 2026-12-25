@@ -1,6 +1,7 @@
 # ocsearch — Problem Statement & Design
 
-Status: design phase — no code yet  
+Status: implemented — see `README.md` for usage  
+Implementation: PostgreSQL `ocsearch` DB (`pgvector` + FTS), Ollama `nomic-embed-text` on remote host  
 Date: 2026-12-25
 
 ## Problem statement
