@@ -65,11 +65,23 @@ common secret patterns, and stores chunks + metadata in PostgreSQL.
 ```bash
 ocsearch embed                   # pending chunks for configured roles (user, assistant)
 ocsearch embed --workspace dev
+ocsearch embed --exclude-workspace research
 ocsearch embed --all-roles       # include tool chunks too
 ocsearch embed --limit 500
+ocsearch embed --exclude-workspace research --rebuild-index  # bulk: skip per-row HNSW maintenance
 ```
 
 Semantic search degrades gracefully to lexical-only if Ollama is unavailable.
+
+Remote Ollama is configured with `OLLAMA_NUM_PARALLEL=8`: Qwen3-30B uses
+~23.4 GiB model+KV memory at 8 slots vs the pod's 26 GiB limit (verified
+loads and generates without OOM; higher values are expected to exceed the
+limit). Embedding throughput plateaus around ~9.2 chunks/s on CPU; `ocsearch`
+uses `concurrency = 4` by default to leave Ollama slots free for Home
+Assistant. For large backfills use `--rebuild-index` to drop/recreate the
+pgvector HNSW index once at the end; vector search uses a slower sequential
+scan of embedded rows while the index is dropped, but lexical search is
+unaffected.
 
 ### Search
 
