@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Summarize ocsearch embedding backfill progress, speed and ETA."""
+from __future__ import annotations
+
+import subprocess
+import sys
+
+import psycopg2
+
+
+def main() -> int:
+    target = "workspace <> 'research' AND role IN ('user','assistant')"
+    conn = psycopg2.connect("dbname=ocsearch")
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT
+                    count(*) AS total,
+                    count(*) FILTER (WHERE embedding IS NOT NULL) AS embedded,
+                    count(*) FILTER (WHERE embedding IS NOT NULL AND embedded_at >= now() - interval '5 minutes') AS last5,
+                    count(*) FILTER (WHERE embedding IS NOT NULL AND embedded_at >= now() - interval '30 minutes') AS last30,
+                    (SELECT count(*) FROM pg_indexes WHERE indexname = 'chunks_embedding_hnsw_idx') AS idx
+                FROM chunks
+                WHERE {target}
+                """
+            )
+            total, embedded, last5, last30, has_idx = cur.fetchone()
+    finally:
+        conn.close()
+
+    pending = max(0, total - embedded)
+    pct = (100.0 * embedded / total) if total else 0.0
+    try:
+        svc = subprocess.run(
+            ["systemctl", "--user", "is-active", "ocsearch-embed-backfill"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        service = (svc.stdout or svc.stderr).strip() or "unknown"
+    except Exception as exc:
+        service = f"unknown ({exc})"
+
+    rate5 = last5 / 300.0
+    rate30 = last30 / 1800.0
+    rate = rate5 if last5 else rate30
+    if pending == 0:
+        eta = "0m"
+    elif rate > 0:
+        total_sec = int(pending / rate)
+        h, rem = divmod(total_sec, 3600)
+        m, s = divmod(rem, 60)
+        eta = f"{h}h{m:02d}m" if h else f"{m}m{s:02d}s"
+    else:
+        eta = "unknown"
+
+    print(f"embedded={embedded} total={total} pct={pct:.1f}% pending={pending}")
+    print(f"rate5={rate5:.2f}/s ({last5} in 5m) rate30={rate30:.2f}/s ({last30} in 30m)")
+    print(f"eta={eta} service={service} hnsw_index={'present' if has_idx else 'missing'}")
+    if pending == 0 and has_idx:
+        print("status=complete")
+    elif pending == 0:
+        print("status=embeddings_done_index_rebuilding")
+    elif service == "active":
+        print("status=running")
+    else:
+        print("status=stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
