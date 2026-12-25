@@ -1,0 +1,26 @@
+# Copy to ~/.config/ocsearch/config.toml and adjust.
+# Local PostgreSQL database (created with: createdb -O "$USER" ocsearch)
+dsn = "dbname=ocsearch"
+
+[embedding]
+# Ollama on the remote host (k8s service ollama)
+base_url = "http://127.0.0.1:11434"
+model = "nomic-embed-text"
+dim = 768
+batch_size = 32
+timeout = 120
+# Only these chunk roles are embedded by default; tool output is still lexically searchable.
+roles = ["user", "assistant"]
+
+[search]
+limit = 10
+
+# Workspaces classify sessions. Path matching wins (longest prefix); title
+# regex is a fallback; unmatched sessions go to the implicit "default" workspace.
+[workspaces.research]
+paths = ["/srv/research"]
+title_regex = ['(?i)\b(research|analysis|fuzz|finding)\b']
+
+[workspaces.dev]
+paths = ["~/dev", "~/dev"]
+title_regex = []

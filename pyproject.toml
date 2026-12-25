@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ocsearch"
+version = "0.1.0"
+description = "Local hybrid search over OpenCode session transcripts (PostgreSQL + pgvector)"
+requires-python = ">=3.11"
+dependencies = [
+  "psycopg2-binary>=2.9",
+  "requests>=2.28",
+]
+
+[project.scripts]
+ocsearch = "ocsearch.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ocsearch*"]
